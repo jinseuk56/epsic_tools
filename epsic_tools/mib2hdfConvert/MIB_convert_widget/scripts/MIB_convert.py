@@ -28,6 +28,7 @@ import nbformat
 import yaml
 import json
 import re
+import shlex
 
 # HTML Visualisation imports
 from PIL import Image
@@ -808,18 +809,8 @@ class convert_info_widget():
         basedir,year,session = self.prefill_boxes()
         au_cal_folder = Text(description='Au data folder name:', style=st)
         
-        pixel_size_factor = FloatText(description='Multi. factor for the initial pixel size guess', value=1.0, style=st)
-        ring_det_range = IntText(description='Pixel range to detect a diffraction ring', value=8, style=st)
-        
-        n_jobs = IntSlider(value=3, min=1, max=9, step=1,
-                            description='Number of multiple slurm jobs:',
-                            disabled=False,
-                            continuous_update=False,
-                            orientation='horizontal',
-                            readout=True,
-                            readout_format='d', style=st)
-        
         node_check = RadioButtons(options=['cs04r', 'cs05r'], description='Select the cluster node (cs04r recommended)', disabled=False)
+        overwrite_check = Checkbox(value=False, description='Replace existing calibration files', style=st)
         
         create_batch_check = Checkbox(value=False, description='Create slurm batch file', style=st)
         submit_check = Checkbox(value=False, description='Submit a slurm job', style=st)        
@@ -829,101 +820,55 @@ class convert_info_widget():
                                                         year=year,
                                                         session=session,
                                                         au_cal_folder=au_cal_folder,
-                                                        pixel_size_factor=pixel_size_factor,
-                                                        ring_det_range=ring_det_range,
-                                                        n_jobs=n_jobs,
                                                         node_check=node_check,
+                                                        overwrite_check=overwrite_check,
                                                         create_batch_check=create_batch_check,
                                                         submit_check=submit_check)
         
     def _au_calibration(self, basedir, year, session, au_cal_folder, 
-                        pixel_size_factor, ring_det_range, n_jobs,
-                       node_check, create_batch_check, submit_check):
-        
+                       node_check, overwrite_check, create_batch_check, submit_check):
+        '''
+        One slurm job calibrates every gold scan in the folder with 'au_calibration.py'.
+        The calibration file (.json) and a check figure are saved next to the data of each scan.
+        '''
         current = str(datetime.datetime.now().strftime('%Y%m%d_%H%M%S'))
-        starting_notebook_path = self.software_basedir
-        starting_notebook_name = 'au_xgrating_cal_submit'
-        nb = NotebookHelper(starting_notebook_path, starting_notebook_name)
-
-        old_settings = nb.get_settings(1) # settings should be cell index 1
-        old_settings = old_settings.split(' ')
-        old_keys = [i.split('=')[0] for i in old_settings]
-        old_vals = [i.split('=')[1] for i in old_settings]
-        old_dict = dict(zip(old_keys, old_vals))
+        script_path = os.path.join(self.software_basedir, 'au_calibration.py')
 
         # Specify the root directory for the Merlin folders
-        merlin_root = basedir+ '/' + year + '/' + session + '/processing/Merlin/' + au_cal_folder
-        hdf5_file_paths = glob.glob(merlin_root+ '/*/*_data.hdf5', recursive=True)
+        merlin_root = f"/{basedir.strip('/')}/{year}/{session}/processing/Merlin/{au_cal_folder}"
+        code_path = merlin_root + '/cluster_logs'
+        bash_script_path = os.path.join(code_path, 'cluster_submit.sh')
 
         # Output the paths
-        hdf5_file_paths.sort()
+        hdf5_file_paths = sorted(glob.glob(merlin_root+ '/*/*_data.hdf5'))
         print(len(hdf5_file_paths))
-        print(*hdf5_file_paths, sep="\n")
+        for path in hdf5_file_paths:
+            calibrated = glob.glob(path[:-len('_data.hdf5')] + '_CL_*cm.json') != []
+            print(path + (' (already calibrated)' if calibrated else ''))
+        if hdf5_file_paths == []:
+            print("Please make sure that the base directory and the Au data folder name are correct.")
+            return
 
         if create_batch_check:
-            code_path = merlin_root + '/cluster_logs'
-            if not os.path.exists(code_path):
-                os.mkdir(code_path)
-                
-            # make some changes in new setting
             # log files from the cluster jobs and the bash script will be saved here:
-            new_notebook_paths_list = []
-            for file in hdf5_file_paths:
-                # update the settings
-                new_setting = old_dict.copy()
-                new_setting['file_path'] = file
-                new_setting['save_path_name'] = 'automatic_Au_calibration'
-                new_setting['pixel_size_factor'] = pixel_size_factor
-                new_setting['ring_det_range'] = ring_det_range
-
-                save_path = os.path.join(os.path.dirname(file), new_setting['save_path_name'])
-                if not os.path.exists(save_path):
-                    os.mkdir(save_path)
-
-                new_notebook_path = os.path.join(save_path, 'submitted_notebook.ipynb')
-                nb.set_settings(new_setting, new_notebook_path)
-                new_notebook_paths_list.append(new_notebook_path)
-
-            note_book_path_file = os.path.join(code_path, 'notebook_list.txt')
-            with open (note_book_path_file, 'w') as f:
-                f.write('\n'.join(new_notebook_paths_list))
-            
-            bash_script_path = os.path.join(code_path, 'cluster_submit.sh')
+            os.makedirs(code_path, exist_ok=True)
             with open (bash_script_path, 'w') as f:
                 f.write('#!/usr/bin/env bash\n')
                 f.write('#SBATCH --partition %s\n'%node_check)
-                f.write('#SBATCH --job-name epsic_notebook\n')
+                f.write('#SBATCH --job-name au_calibration\n')
                 f.write('#SBATCH --time 02:00:00\n')
                 f.write('#SBATCH --nodes 1\n')
                 f.write('#SBATCH --tasks-per-node 1\n')
                 f.write('#SBATCH --mem 0G\n')
-
-            note_book_path_file = os.path.join(code_path, 'notebook_list.txt')
-            with open (note_book_path_file, 'w') as f:
-                f.write('\n'.join(new_notebook_paths_list))
-            
-            bash_script_path = os.path.join(code_path, 'cluster_submit.sh')
-            with open (bash_script_path, 'w') as f:
-                f.write('#!/usr/bin/env bash\n')
-                f.write('#SBATCH --partition %s\n'%node_check)
-                f.write('#SBATCH --job-name epsic_notebook\n')
-                f.write('#SBATCH --time 02:00:00\n')
-                f.write('#SBATCH --nodes 1\n')
-                f.write('#SBATCH --tasks-per-node 1\n')
-                f.write('#SBATCH --mem 0G\n')
-
-                f.write(f"#SBATCH --array=0-{len(new_notebook_paths_list)-1}%{n_jobs}\n")
-                f.write(f"#SBATCH --error={code_path}{os.sep}logs_{current}{os.sep}error_%j.out\n")
-                f.write(f"#SBATCH --output={code_path}{os.sep}logs_{current}{os.sep}output_%j.out\n")
-                f.write(f"module load python/epsic3.10\n")
-                f.write(f"mapfile -t paths_array < {note_book_path_file}\n")
-
-                f.write('echo ${paths_array[$SLURM_ARRAY_TASK_ID]}\n')
-                f.write('jupyter nbconvert --to notebook --inplace --ClearMetadataPreprocessor.enabled=True ${paths_array[$SLURM_ARRAY_TASK_ID]}\n')
-                f.write('jupyter nbconvert --to notebook --allow-errors --execute ${paths_array[$SLURM_ARRAY_TASK_ID]}')
-            
+                f.write(f"#SBATCH --output={code_path}{os.sep}au_calibration_{current}_%j.out\n")
+                f.write("module load python/epsic3.10\n")
+                f.write(f"python {shlex.quote(script_path)} {shlex.quote(merlin_root)}{' --overwrite' if overwrite_check else ''}\n")
             print("sbatch file created: "+bash_script_path)
+            print("After the job, look at the '_check.png' figure next to the data of each scan.")
         if submit_check:
+            if not os.path.exists(bash_script_path):
+                print("Create the slurm batch file first.")
+                return
             sshProcess = subprocess.Popen(['ssh',
                                            '-tt',
                                            'wilson'],
@@ -962,6 +907,9 @@ class convert_info_widget():
         mask_path = Text(description='Enter the mask file path (optional) :', style=st)
         
         fast_origin = Checkbox(value=True, description='Perform a fast centre finding', style=st)
+        qscale = Text(value='None', description='Multiply the profiles by this power of q (None: off):', style=st)
+        au_calib_file = Text(description='Enter the Au calibration file path (optional, default: nearest in time) :', style=st)
+        mask_dead_lines = Checkbox(value=True, description='Leave out the dead detector lines', style=st)
         
         n_jobs = IntSlider(value=3, min=1, max=9, step=1,
                             description='Number of multiple slurm jobs:',
@@ -988,6 +936,9 @@ class convert_info_widget():
                                                         also_rpl=also_rpl,
                                                         mask_path=mask_path,
                                                         fast_origin=fast_origin, 
+                                                        qscale=qscale,
+                                                        au_calib_file=au_calib_file,
+                                                        mask_dead_lines=mask_dead_lines,
                                                         n_jobs=n_jobs,
                                                         node_check=node_check,
                                                         overwrite_check=overwrite_check,
@@ -997,17 +948,22 @@ class convert_info_widget():
     
     def _radial_transformation(self, basedir, year, session, subfolder, au_cal_folder,
                               R_Q_ROTATION, also_rpl, mask_path, fast_origin,
+                              qscale, au_calib_file, mask_dead_lines,
                               n_jobs, node_check, overwrite_check, create_info_check, 
                               create_batch_check, submit_check):
 
         script_path = self.software_basedir + '/apply_elliptical_correction_polardatacube.py'
         print(script_path)
+        basedir = '/' + basedir.strip('/')
         YEAR = year
         VISIT = session
         sub = subfolder
         au_calib_name = au_cal_folder
         base_dir = f'{basedir}/{YEAR}/{VISIT}/processing/Merlin'
         au_calib_dir = f'{basedir}/{YEAR}/{VISIT}/processing/Merlin/{au_calib_name}/' # The whole path can be manually specified
+        code_path = base_dir + '/' + sub + '/cluster_logs'
+        info_path = os.path.join(code_path, 'transformation_info.txt')
+        bash_script_path = os.path.join(code_path, 'cluster_submit.sh')
 
         au_calib_list = glob.glob(au_calib_dir+'/*/*.json', recursive=True)
         if au_calib_list == []:
@@ -1052,12 +1008,10 @@ class convert_info_widget():
         print(len(data_labels))
         print(*data_labels, sep='\n')
 
+        if (create_info_check or create_batch_check) and file_adrs != []:
+            os.makedirs(code_path, exist_ok=True)
+
         if create_info_check:
-            code_path = base_dir + '/' + sub + '/cluster_logs'
-            if not os.path.exists(code_path):
-                os.mkdir(code_path)
-                
-            info_path = os.path.join(code_path, 'transformation_info.txt')
             with open (info_path, 'w') as f:
                 f.write(
                     f"basedir = {basedir}\n"
@@ -1070,11 +1024,13 @@ class convert_info_widget():
                     f"also_rpl = {also_rpl}\n"
                     f"mask_path = {mask_path}\n"
                     f"fast_origin = {fast_origin}\n"
+                    f"qscale = {qscale}\n"
+                    f"au_calib_file = {au_calib_file}\n"
+                    f"mask_dead_lines = {mask_dead_lines}\n"
                         )
             print("conversion info file created: "+info_path)
 
         if create_batch_check:
-            bash_script_path = os.path.join(code_path, 'cluster_submit.sh')
             with open(bash_script_path, 'w') as f:
                 f.write("#!/usr/bin/env bash\n")
                 f.write('#SBATCH --partition %s\n'%node_check)

@@ -28,8 +28,13 @@
 ![MIB_convert](img/mib_ptyrex_submit.png)
     - to submit Au calibration jobs ([for details](https://github.com/ePSIC-DLS/User-Notebooks/tree/master/ePSIC_Standard_Notebooks))
 ![MIB_convert](img/mib_au_cal.png)
+        - (30/12/2026 update; the picture shows the previous version) One job fits the gold rings of every scan in the folder ('scripts/au_calibration.py'); a pixel size guess and a ring range are not needed any more
+        - A calibration file (.json) and a check figure ('_check.png') are saved next to the data of each scan. A scan without clear gold rings is refused (see the log in 'cluster_logs')
+        - Existing calibration files are kept unless 'Replace existing calibration files' is checked
     - to submit radial transformation jobs ([for details](https://github.com/ePSIC-DLS/User-Notebooks/tree/master/ePSIC_Standard_Notebooks))
 ![MIB_convert](img/mib_radial.png)
+        - (30/12/2026 update; the picture shows the previous version) The mean and variance profiles keep all counts and are not multiplied by q any more (enter 1 as the power of q for the previous factor), so they should not be compared with profiles made before
+        - The Au calibration nearest in time to the scan is used, or the file entered. The settings of each run are saved in '_azimuthal_info.json'
 
 
 # Variable list

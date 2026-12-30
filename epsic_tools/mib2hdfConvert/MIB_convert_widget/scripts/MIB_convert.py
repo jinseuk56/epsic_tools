@@ -748,7 +748,7 @@ class convert_info_widget():
                        node_check, overwrite_check, create_batch_check, submit_check):
         '''
         One slurm job calibrates every gold scan in the folder with 'au_calibration.py'.
-        The calibration file (.json) and a check figure are saved next to the data of each scan.
+        The calibration file (.json) and a figure with all steps are saved next to the data of each scan.
         '''
         current = str(datetime.datetime.now().strftime('%Y%m%d_%H%M%S'))
         script_path = os.path.join(self.software_basedir, 'au_calibration.py')
@@ -783,7 +783,7 @@ class convert_info_widget():
                 f.write("module load python/epsic3.10\n")
                 f.write(f"python {shlex.quote(script_path)} {shlex.quote(merlin_root)}{' --overwrite' if overwrite_check else ''}\n")
             print("sbatch file created: "+bash_script_path)
-            print("After the job, look at the '_check.png' figure next to the data of each scan.")
+            print("After the job, look at the figure next to the data of each scan: '_check.png', or '_refused.png' if it was refused.")
         if submit_check:
             if not os.path.exists(bash_script_path):
                 print("Create the slurm batch file first.")

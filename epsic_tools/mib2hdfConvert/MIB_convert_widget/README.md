@@ -29,7 +29,7 @@
     - to submit Au calibration jobs ([for details](https://github.com/ePSIC-DLS/User-Notebooks/tree/master/ePSIC_Standard_Notebooks))
 ![MIB_convert](img/mib_au_cal.png)
         - (30/12/2026 update; the picture shows the previous version) One job fits the gold rings of every scan in the folder ('scripts/au_calibration.py'); a pixel size guess and a ring range are not needed any more
-        - A calibration file (.json) and a check figure ('_check.png') are saved next to the data of each scan. A scan without clear gold rings is refused (see the log in 'cluster_logs')
+        - A calibration file (.json) and a figure with all steps ('_check.png') are saved next to the data of each scan. A scan that does not look like gold gets a figure with the reason ('_refused.png') and no calibration file
         - Existing calibration files are kept unless 'Replace existing calibration files' is checked
     - to submit radial transformation jobs ([for details](https://github.com/ePSIC-DLS/User-Notebooks/tree/master/ePSIC_Standard_Notebooks))
 ![MIB_convert](img/mib_radial.png)

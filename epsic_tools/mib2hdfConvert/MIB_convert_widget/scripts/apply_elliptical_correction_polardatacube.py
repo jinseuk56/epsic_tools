@@ -27,9 +27,13 @@ from emdfile import tqdmnd
 #   1: output files without a record (made before December 2026). The centred patterns were
 #      written back into the whole-number (uint8) array, which deleted most isolated single
 #      counts, and the profiles were multiplied by q/q_max (the variance by its square).
-#   2: this script. The patterns stay whole numbers until the polar transform, the corrected
-#      4D data are saved as float32, and the profiles carry no q factor unless 'qscale' is set.
-TRANSFORMATION_VERSION = 2
+#   2: the patterns stay whole numbers until the polar transform, the corrected 4D data are
+#      saved as float32, and the profiles carry no q factor unless 'qscale' is set. The fast
+#      search for the direct beam (fast_origin = True) returned the corner of its window where
+#      the beam was weak, which moved the fitted centres by 0.1-0.8 pixels in most scans and by
+#      up to 4 pixels where the window did not cover the beam.
+#   3: this script. As 2, with the fast search and the fit of the centres corrected.
+TRANSFORMATION_VERSION = 3
 
 # Centring check (see check_centring). A probe position is off-centre when the strongest
 # beam-sized patch within the tolerance of the fitted centre holds less than this share of the
@@ -179,7 +183,11 @@ print(type(QSCALE), QSCALE)
 print(type(MASK_DEAD_LINES), MASK_DEAD_LINES)
 
 def fast_find_origin(datacube, dp, pad=None):
-    (qrad_init, qx0_init, qy0_init) = get_probe_size(dp.data)
+    # The window takes its size from the maximum pattern (dp), which includes the movement of the
+    # beam, and its place from the mean pattern: in the maximum pattern, Bragg disks far out are as
+    # bright as the beam and can pull the starting point more than 10 pixels away from it.
+    (qrad_init, __, __) = get_probe_size(dp.data)
+    (__, qx0_init, qy0_init) = get_probe_size(datacube.data.mean(axis=(0, 1)))
     if pad is None:
         window = int(2*qrad_init)
     else:
@@ -187,7 +195,10 @@ def fast_find_origin(datacube, dp, pad=None):
     (qx0r, qy0r) = int(qx0_init//1), int(qy0_init//1)
     (x_lower, x_upper) =  qx0r - window, qx0r + window
     (y_lower, y_upper) =  qy0r - window, qy0r + window
-    d_cent = DataCube(datacube.data[:,:,x_lower:x_upper,y_lower:y_upper])
+    # get_origin smooths every pattern and starts from its highest point. The smoothed values keep
+    # the data type, so in whole-number patterns a weak beam is rounded down to 0 everywhere and
+    # the corner of the window is returned: hand over decimal numbers.
+    d_cent = DataCube(datacube.data[:,:,x_lower:x_upper,y_lower:y_upper].astype(np.float32))
     (qx0, qy0, __) = get_origin(d_cent)
     qx0 += x_lower
     qy0 += y_lower
@@ -424,8 +435,8 @@ if fast_origin:
     ## Get origin shifts
     (qx0, qy0) = fast_find_origin(data, dp=data.tree('dp_max_raw').data)
 
-    ## Fit origin shifts
-    (qx0_fit, qy0_fit, qx0_res, qy0_res) = fit_origin((qx0, qy0))
+    ## Fit origin shifts; positions where the beam was not found (far from the plane) are left out
+    (qx0_fit, qy0_fit, qx0_res, qy0_res) = fit_origin((qx0, qy0), robust=True)
 else:
     pad = None
     (qrad_init, qx0_init, qy0_init) = get_probe_size(data.tree('dp_max_raw').data)
